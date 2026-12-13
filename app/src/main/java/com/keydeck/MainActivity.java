@@ -22,7 +22,7 @@ import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
     static final UUID SPP = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB");
-    SharedPreferences sp; Link link; KbView kv; GpView gv; FrameLayout root; WebView wv;
+    SharedPreferences sp; Link link; KbView kv; GpView gv; HomeView hv; FrameLayout root; WebView wv;
 
     static class Theme {
         String n; int bg1, bg2, key, tx, mod, acc; boolean glow;
@@ -116,7 +116,8 @@ public class MainActivity extends Activity {
         link = new Link(sp); link.start();
         kv = new KbView(this); root = new FrameLayout(this); root.addView(kv, new FrameLayout.LayoutParams(-1, -1));
         wv = new WebView(this); wv.setVisibility(View.GONE); root.addView(wv, new FrameLayout.LayoutParams(-1, -1));
-        gv = new GpView(this); gv.setVisibility(View.GONE); root.addView(gv, new FrameLayout.LayoutParams(-1, -1)); setContentView(root);
+        gv = new GpView(this); gv.setVisibility(View.GONE); root.addView(gv, new FrameLayout.LayoutParams(-1, -1));
+        hv = new HomeView(this); root.addView(hv, new FrameLayout.LayoutParams(-1, -1)); setContentView(root); only(hv);
         WebSettings wset = wv.getSettings(); wset.setJavaScriptEnabled(true); wset.setDomStorageEnabled(true); wset.setMediaPlaybackRequiresUserGesture(false);
         wv.setWebViewClient(new WebViewClient() {
             @Override public void onReceivedError(WebView v, int c, String d, String u) {
@@ -125,6 +126,7 @@ public class MainActivity extends Activity {
         });
         wv.addJavascriptInterface(new Object() {
             @JavascriptInterface public void keyboard() { runOnUiThread(new Runnable() { public void run() { hideDash(); } }); }
+            @JavascriptInterface public void home() { runOnUiThread(new Runnable() { public void run() { showHome(); } }); }
         }, "KD");
     }
     @Override public void onWindowFocusChanged(boolean f) {
@@ -139,14 +141,16 @@ public class MainActivity extends Activity {
         if (host.contains(":")) host = host.split(":")[0];
         if (host.length() == 0) { Toast.makeText(this, "Set the PC address first (status chip)", Toast.LENGTH_LONG).show(); return; }
         wv.loadUrl("http://" + host + ":8765/#pin=" + sp.getString("pin", ""));
-        wv.setVisibility(View.VISIBLE); kv.setVisibility(View.GONE);
+        only(wv);
     }
-    void hideDash() { wv.loadUrl("about:blank"); wv.setVisibility(View.GONE); kv.setVisibility(View.VISIBLE); kv.invalidate(); }
-    void showPad() { gv.setVisibility(View.VISIBLE); kv.setVisibility(View.GONE); gv.invalidate(); }
-    void hidePad() { gv.releaseAll(); gv.setVisibility(View.GONE); kv.setVisibility(View.VISIBLE); kv.invalidate(); }
+    void hideDash() { wv.loadUrl("about:blank"); only(kv); kv.invalidate(); }
+    void showPad() { only(gv); gv.invalidate(); }
+    void hidePad() { gv.releaseAll(); only(kv); kv.invalidate(); }
+    void only(View v) { View[] a = {kv, gv, wv, hv}; for (View x : a) if (x != null) x.setVisibility(x == v ? View.VISIBLE : View.GONE); }
+    void showKeys() { only(kv); kv.invalidate(); }
+    void showHome() { if (gv.getVisibility() == View.VISIBLE) gv.releaseAll(); if (wv.getVisibility() == View.VISIBLE) wv.loadUrl("about:blank"); only(hv); hv.invalidate(); }
     @Override public void onBackPressed() {
-        if (gv != null && gv.getVisibility() == View.VISIBLE) hidePad();
-        else if (wv != null && wv.getVisibility() == View.VISIBLE) hideDash(); else super.onBackPressed();
+        if (hv != null && hv.getVisibility() == View.VISIBLE) super.onBackPressed(); else showHome();
     }
     @Override protected void onDestroy() { link.run = false; link.close(); super.onDestroy(); }
     int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
@@ -231,6 +235,143 @@ public class MainActivity extends Activity {
             }).setNegativeButton("Cancel", null).show();
     }
 
+    /* ---------- modern glass home screen ---------- */
+    class HomeView extends View {
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), t = new Paint(Paint.ANTI_ALIAS_FLAG); RectF rs = new RectF();
+        RectF[] tr = new RectF[5]; RectF pill = new RectF(); Shader[] sh = new Shader[6]; RadialGradient[] bl = new RadialGradient[3]; float[] blr = new float[3]; Shader bg;
+        int down = -1, fxKey = -1; boolean lg; float clockX; long t0 = System.currentTimeMillis();
+        final Typeface tfL = Typeface.create("sans-serif-light", Typeface.NORMAL), tfM = Typeface.create("sans-serif-medium", Typeface.NORMAL), tfR = Typeface.create("sans-serif", Typeface.NORMAL);
+        final java.text.SimpleDateFormat fT = new java.text.SimpleDateFormat("HH:mm"), fD = new java.text.SimpleDateFormat("EEEE, d MMMM");
+        final String[] TT = {"Keyboard", "Gamepad", "Dashboard", "Connect", "Themes"};
+
+        HomeView(Context cx) { super(cx); for (int i = 0; i < 5; i++) tr[i] = new RectF(); }
+        float dp(float v) { return v * getResources().getDisplayMetrics().density; }
+        int al(int c, float a) { return (Math.max(0, Math.min(255, (int) ((c >>> 24) * a))) << 24) | (c & 0xFFFFFF); }
+        float ease(float x) { if (x <= 0) return 0; if (x >= 1) return 1; float y = 1 - x; return 1 - y * y * y; }
+        @Override protected void onVisibilityChanged(View v, int vis) { super.onVisibilityChanged(v, vis); if (vis == View.VISIBLE) { t0 = System.currentTimeMillis(); invalidate(); } }
+        @Override protected void onSizeChanged(int W, int H, int ow, int oh) {
+            float pd = dp(36), gap = dp(22), top = Math.max(dp(130), H * .2f), bot = H - pd;
+            if (W >= H) {
+                float h1 = (bot - top - gap) * .6f, w3 = (W - 2 * pd - 2 * gap) / 3;
+                for (int i = 0; i < 3; i++) tr[i].set(pd + i * (w3 + gap), top, pd + i * (w3 + gap) + w3, top + h1);
+                float y2 = top + h1 + gap, wc = (W - 2 * pd - gap) * .6f;
+                tr[3].set(pd, y2, pd + wc, bot); tr[4].set(pd + wc + gap, y2, W - pd, bot);
+                clockX = W - pd; pill.set(W - pd - dp(200) - dp(330), pd + dp(8), W - pd - dp(200), pd + dp(8) + dp(48));
+            } else {
+                float w2 = (W - 2 * pd - gap) / 2, hh = (bot - top - 2 * gap) / 3;
+                for (int i = 0; i < 4; i++) { float x = pd + (i % 2) * (w2 + gap), y = top + (i / 2) * (hh + gap); tr[i].set(x, y, x + w2, y + hh); }
+                tr[4].set(pd, top + 2 * (hh + gap), W - pd, bot);
+                clockX = -1; pill.set(pd, top - dp(62), W - pd, top - dp(14));
+            }
+            fxKey = -1;
+        }
+        void fx() {
+            int key = ((kv.th * 400 + kv.hue) * 31 + getWidth()) * 31 + getHeight(); if (key == fxKey) return; fxKey = key;
+            Theme T = TH[kv.th]; int ac = kv.acc(); float[] hsv = new float[3]; Color.colorToHSV(ac, hsv); hsv[0] = (hsv[0] + 70) % 360; int ac2 = Color.HSVToColor(hsv);
+            float R = Math.max(getWidth(), getHeight()) * .5f; lg = kv.lum(T.bg1) > .6f;
+            blr[0] = R; blr[1] = R * .9f; blr[2] = R * .7f;
+            bl[0] = new RadialGradient(0, 0, blr[0], (ac & 0xFFFFFF) | (lg ? 0x66000000 : 0x80000000), ac & 0xFFFFFF, Shader.TileMode.CLAMP);
+            bl[1] = new RadialGradient(0, 0, blr[1], (ac2 & 0xFFFFFF) | (lg ? 0x55000000 : 0x70000000), ac2 & 0xFFFFFF, Shader.TileMode.CLAMP);
+            bl[2] = new RadialGradient(0, 0, blr[2], (ac & 0xFFFFFF) | 0x50000000, ac & 0xFFFFFF, Shader.TileMode.CLAMP);
+            bg = new LinearGradient(0, 0, 0, getHeight(), T.bg1, T.bg2, Shader.TileMode.CLAMP);
+            int s1 = lg ? 0xCCFFFFFF : 0x40FFFFFF, s2 = lg ? 0x20FFFFFF : 0x06FFFFFF;
+            for (int i = 0; i < 5; i++) sh[i] = new LinearGradient(0, tr[i].top, 0, tr[i].bottom, s1, s2, Shader.TileMode.CLAMP);
+            sh[5] = new LinearGradient(0, pill.top, 0, pill.bottom, s1, s2, Shader.TileMode.CLAMP);
+        }
+        void glass(Canvas c, RectF r, float rad, Shader s, float a, boolean prs) {
+            p.setStyle(Paint.Style.FILL); p.setShader(null);
+            p.setColor(al(0x30000000, a)); rs.set(r.left + dp(2), r.top + dp(8), r.right - dp(2), r.bottom + dp(10)); c.drawRoundRect(rs, rad, rad, p);
+            p.setColor(al(prs ? (lg ? 0xCCFFFFFF : 0x3CFFFFFF) : (lg ? 0x99FFFFFF : 0x24FFFFFF), a)); c.drawRoundRect(r, rad, rad, p);
+            p.setShader(s); p.setAlpha((int) (255 * a)); c.drawRoundRect(r, rad, rad, p); p.setShader(null);
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(1.3f)); p.setColor(al(lg ? 0x40000000 : 0x55FFFFFF, a)); c.drawRoundRect(r, rad, rad, p); p.setStyle(Paint.Style.FILL);
+        }
+        void tx(Canvas c, String s, float x, float y, float size, Typeface f, int col, Paint.Align a, float maxW) {
+            t.setTypeface(f); t.setTextSize(size); t.setTextAlign(a); t.setColor(col); float w = t.measureText(s); if (maxW > 0 && w > maxW) t.setTextSize(size * maxW / w); c.drawText(s, x, y, t);
+        }
+        void icon(Canvas c, int i, float cx, float cy, float s, int col) {
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(2.4f)); p.setStrokeCap(Paint.Cap.ROUND); p.setStrokeJoin(Paint.Join.ROUND); p.setColor(col);
+            if (i == 0) {
+                rs.set(cx - s * 1.15f, cy - s * .7f, cx + s * 1.15f, cy + s * .7f); c.drawRoundRect(rs, s * .25f, s * .25f, p);
+                p.setStyle(Paint.Style.FILL);
+                for (int k = 0; k < 4; k++) c.drawCircle(cx - s * .75f + k * s * .5f, cy - s * .3f, s * .09f, p);
+                for (int k = 0; k < 3; k++) c.drawCircle(cx - s * .5f + k * s * .5f, cy, s * .09f, p);
+                p.setStyle(Paint.Style.STROKE); c.drawLine(cx - s * .55f, cy + s * .35f, cx + s * .55f, cy + s * .35f, p);
+            } else if (i == 1) {
+                rs.set(cx - s * 1.2f, cy - s * .65f, cx + s * 1.2f, cy + s * .65f); c.drawRoundRect(rs, s * .55f, s * .55f, p);
+                c.drawLine(cx - s * .7f, cy - s * .22f, cx - s * .7f, cy + s * .22f, p); c.drawLine(cx - s * .92f, cy, cx - s * .48f, cy, p);
+                p.setStyle(Paint.Style.FILL); c.drawCircle(cx + s * .55f, cy - s * .15f, s * .11f, p); c.drawCircle(cx + s * .8f, cy + s * .1f, s * .11f, p);
+            } else if (i == 2) {
+                rs.set(cx - s, cy - s, cx + s, cy + s); c.drawArc(rs, 135, 270, false, p); c.drawLine(cx, cy, cx + s * .5f, cy - s * .45f, p);
+                p.setStyle(Paint.Style.FILL); c.drawCircle(cx, cy, s * .12f, p);
+            } else if (i == 3) {
+                p.setStyle(Paint.Style.FILL); c.drawCircle(cx, cy + s * .65f, s * .13f, p); p.setStyle(Paint.Style.STROKE);
+                for (int k = 1; k <= 3; k++) { float r = s * .5f * k; rs.set(cx - r, cy + s * .65f - r, cx + r, cy + s * .65f + r); c.drawArc(rs, 225, 90, false, p); }
+            } else {
+                c.drawCircle(cx, cy, s, p); p.setStyle(Paint.Style.FILL);
+                c.drawCircle(cx - s * .4f, cy - s * .2f, s * .14f, p); c.drawCircle(cx + s * .05f, cy - s * .5f, s * .14f, p);
+                c.drawCircle(cx + s * .5f, cy - s * .1f, s * .14f, p); c.drawCircle(cx - s * .1f, cy + s * .4f, s * .14f, p);
+            }
+            p.setStyle(Paint.Style.FILL);
+        }
+        @Override protected void onDraw(Canvas c) {
+            int W = getWidth(), H = getHeight(); if (W == 0) return; fx();
+            Theme T = TH[kv.th]; int ac = kv.acc(); long now = System.currentTimeMillis(); float tt = (now - t0) / 1000f, ta = (now % 1000000L) / 1000f;
+            String md = sp.getString("mode", "wifi"), mdl = md.equals("usb") ? "USB" : md.equals("bt") ? "Bluetooth" : "Wi-Fi";
+            p.setStyle(Paint.Style.FILL); p.setShader(bg); c.drawRect(0, 0, W, H, p); p.setShader(null);
+            for (int i = 0; i < 3; i++) {
+                float bx = W * (i == 0 ? .22f + .10f * (float) Math.sin(ta * .35) : i == 1 ? .80f + .08f * (float) Math.cos(ta * .31) : .55f + .18f * (float) Math.sin(ta * .21 + 2));
+                float by = H * (i == 0 ? .28f + .12f * (float) Math.cos(ta * .27) : i == 1 ? .72f + .10f * (float) Math.sin(ta * .39) : .15f + .08f * (float) Math.cos(ta * .33));
+                c.save(); c.translate(bx, by); p.setShader(bl[i]); c.drawCircle(0, 0, blr[i], p); c.restore();
+            }
+            p.setShader(null);
+            float pd = dp(36), e0 = ease(tt / .5f);
+            float ts = Math.min(dp(60), H * .065f);
+            tx(c, "LinkHub", pd, pd + ts, ts, tfL, al(T.tx, e0), Paint.Align.LEFT, 0);
+            tx(c, "Control your PC from here", pd + dp(2), pd + ts + dp(30), dp(17), tfR, al(T.tx, .6f * e0), Paint.Align.LEFT, 0);
+            p.setColor(al(ac, e0)); rs.set(pd + dp(2), pd + ts + dp(44), pd + dp(2) + dp(56), pd + ts + dp(48)); c.drawRoundRect(rs, dp(2), dp(2), p);
+            if (clockX > 0) {
+                Date dn = new Date(now);
+                tx(c, fT.format(dn), clockX, pd + ts, ts * .85f, tfL, al(T.tx, e0), Paint.Align.RIGHT, 0);
+                tx(c, fD.format(dn), clockX - dp(2), pd + ts + dp(30), dp(16), tfR, al(T.tx, .6f * e0), Paint.Align.RIGHT, 0);
+            }
+            boolean pp = down == 5; c.save(); if (pp) c.scale(.97f, .97f, pill.centerX(), pill.centerY());
+            glass(c, pill, pill.height() / 2, sh[5], e0, pp);
+            p.setColor(al(link.ok ? 0xFF34D399 : 0xFFFBBF24, e0)); c.drawCircle(pill.left + pill.height() / 2, pill.centerY(), dp(6), p);
+            tx(c, mdl + " \u00B7 " + link.status, pill.left + pill.height() * .85f, pill.centerY() + dp(5), dp(16), tfM, al(T.tx, e0), Paint.Align.LEFT, pill.width() - pill.height() * 1.2f);
+            c.restore();
+            String[] sub = {"84 keys \u00B7 EN / AR / KU \u00B7 Stream Deck", "Xbox \u00B7 FPS \u00B7 Racing profiles", md.equals("bt") ? "Needs Wi-Fi or USB" : "Monitor \u00B7 Remote \u00B7 Display", mdl + " \u00B7 " + link.status, TH[kv.th].n};
+            for (int i = 0; i < 5; i++) {
+                float e = ease((tt * 1000f - i * 80 - 100) / 480f); if (e <= 0) continue;
+                RectF r = tr[i]; boolean prs = down == i; float a = e * (i == 2 && md.equals("bt") ? .55f : 1f);
+                c.save(); c.translate(0, (1 - e) * dp(36)); if (prs) c.scale(.97f, .97f, r.centerX(), r.centerY());
+                glass(c, r, dp(30), sh[i], a, prs);
+                float bs = Math.min(dp(40), r.height() * .13f), bx = r.left + dp(26) + bs, by = r.top + dp(26) + bs;
+                p.setStyle(Paint.Style.FILL); p.setColor(al(ac & 0xFFFFFF | 0x40000000, a)); c.drawCircle(bx, by, bs, p);
+                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(1.4f)); p.setColor(al(ac | 0xFF000000, a * .75f)); c.drawCircle(bx, by, bs, p);
+                icon(c, i, bx, by, bs * .42f, al(ac | 0xFF000000, a));
+                float tsz = Math.min(dp(32), r.height() * .1f);
+                tx(c, TT[i], r.left + dp(26), r.bottom - dp(60), tsz, tfM, al(T.tx, a), Paint.Align.LEFT, r.width() - dp(80));
+                tx(c, sub[i], r.left + dp(26), r.bottom - dp(26), dp(16), tfR, al(T.tx, .62f * a), Paint.Align.LEFT, r.width() - dp(80));
+                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(dp(2.2f)); p.setStrokeCap(Paint.Cap.ROUND); p.setColor(al(T.tx, .45f * a));
+                float ax = r.right - dp(34), ay = r.bottom - dp(40); c.drawLine(ax - dp(6), ay - dp(8), ax + dp(2), ay, p); c.drawLine(ax + dp(2), ay, ax - dp(6), ay + dp(8), p);
+                p.setStyle(Paint.Style.FILL); c.restore();
+            }
+            postInvalidateDelayed(33);
+        }
+        int hit(float x, float y) { for (int i = 0; i < 5; i++) if (tr[i].contains(x, y)) return i; return pill.contains(x, y) ? 5 : -1; }
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            int a = e.getActionMasked(); float x = e.getX(), y = e.getY();
+            if (a == MotionEvent.ACTION_DOWN) { down = hit(x, y); invalidate(); }
+            else if (a == MotionEvent.ACTION_MOVE) { if (down >= 0 && hit(x, y) != down) { down = -1; invalidate(); } }
+            else if (a == MotionEvent.ACTION_UP) { int i = hit(x, y); boolean ok = i >= 0 && i == down; down = -1; invalidate(); if (ok) go(i); }
+            else if (a == MotionEvent.ACTION_CANCEL) { down = -1; invalidate(); }
+            return true;
+        }
+        void go(int i) {
+            if (i == 0) showKeys(); else if (i == 1) showPad(); else if (i == 2) showDash(); else if (i == 3 || i == 5) connDialog(); else themeDialog();
+        }
+    }
+
     class KbView extends View {
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG), t = new Paint(Paint.ANTI_ALIAS_FLAG); RectF rf = new RectF(), r2 = new RectF(); Path pa = new Path();
         List<List<K>> rows = new ArrayList<List<K>>(); List<K> all = new ArrayList<K>(), top = new ArrayList<K>(), deck = new ArrayList<K>(), mods = new ArrayList<K>();
@@ -294,11 +435,11 @@ public class MainActivity extends Activity {
             r = new ArrayList<K>(); s(r, "Ctrl", null, 0x1D, 1.25f, 1); fnKey = s(r, "FN", null, 0, 1, 1); fnKey.fnKey = true; s(r, "Win", null, 0x15B, 1, 1); s(r, "Alt", null, 0x38, 1.25f, 1);
             s(r, "", null, 0x39, 4.65f, 0); s(r, "Alt", null, 0x138, 1, 1); s(r, "Menu", null, 0x15D, 1, 7); s(r, "Ctrl", null, 0x11D, 1, 1); s(r, "Insert", null, 0x152, 1, 7);
             s(r, "\u2190", null, 0x14B, 1, 7); s(r, "\u2193", null, 0x150, 1, 7); s(r, "\u2192", null, 0x14D, 1.25f, 7); rows.add(r);
-            chip = a(top, "", null, 0, 2.4f, 3); chip.act = "conn"; g(top, .3f);
+            chip = a(top, "", null, 0, 1.8f, 3); chip.act = "conn"; g(top, .3f);
             a(top, "", null, 0xB1, 1.0f, 2); a(top, "", null, 0xB3, 1.0f, 2); a(top, "", null, 0xB0, 1.0f, 2); a(top, "", null, 0xAD, 1.0f, 2); g(top, .3f);
             a(top, "", null, 0xAE, 1.0f, 2).rep = true; slider = a(top, "", null, 0, 1.7f, 5); a(top, "", null, 0xAF, 1.0f, 2).rep = true; g(top, .3f);
             langBtn = a(top, "", null, 0, 1.0f, 3); langBtn.act = "lang"; K tb = a(top, "THEME", null, 0, 1.2f, 3); tb.act = "theme";
-            K db = a(top, "DASH", null, 0, 1.3f, 3); db.act = "dash"; K pb = a(top, "PAD", null, 0, 1.3f, 3); pb.act = "pad";
+            K db = a(top, "DASH", null, 0, 1.3f, 3); db.act = "dash"; K pb = a(top, "PAD", null, 0, 1.3f, 3); pb.act = "pad"; K hb = a(top, "HOME", null, 0, 1.2f, 3); hb.act = "home";
             for (int i = 0; i < 10; i++) { K k = new K("", null, 0, 1, 4); k.idx = i; deck.add(k); }
         }
         @Override protected void onSizeChanged(int W, int H, int ow, int oh) {
@@ -469,7 +610,7 @@ public class MainActivity extends Activity {
                 if (k.pend == 1) { if (now - k.t0 >= 300) { sendK(k, false); k.st = 0; } else { k.st = 1; k.t1 = now; } }
                 else if (k.pend == 2) k.st = 2; else if (k.pend == 3) { sendK(k, false); k.st = 0; }
                 k.pend = 0;
-            } else if (k.kind == 3) { if ("conn".equals(k.act)) connDialog(); else if ("lang".equals(k.act)) cycleLang(); else if ("dash".equals(k.act)) showDash(); else if ("pad".equals(k.act)) showPad(); else themeDialog(); }
+            } else if (k.kind == 3) { if ("conn".equals(k.act)) connDialog(); else if ("lang".equals(k.act)) cycleLang(); else if ("dash".equals(k.act)) showDash(); else if ("pad".equals(k.act)) showPad(); else if ("home".equals(k.act)) showHome(); else themeDialog(); }
             else if (k.kind == 4) { if (!fired.remove(id)) runDeck(dk[k.idx]); }
         }
         @Override public boolean onTouchEvent(MotionEvent e) {

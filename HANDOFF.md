@@ -28,3 +28,14 @@ Everything is in app/src/main/java/com/keydeck/MainActivity.java:
 
 ## Known limits / ideas
 No CPU temperature, power, voltage, fan or FPS data (Windows needs extra software such as LibreHardwareMonitor). Two separate decks (native keyboard deck on tablet, dashboard deck stored on PC). Bluetooth supports keyboard only. Gamepad driver ViGEmBus is installed through the vgamepad pip package.
+
+
+## v2.2 changes (this session)
+- Dashboard (PC, static/index.html): two new Monitor skins, 1920x720 design canvas, scaled like the others. Header "Style" button now cycles Kraken -> System Monitor -> Steampunk -> Cyan HUD (saved in localStorage 'lhstyle'). New "Color" button cycles 5 palettes + Auto (rotates every 7 s; saved as 'lhcol'). Palettes are CSS variables --a/--b on #kr / #sm.
+  - Kraken (like the UltraKraken art): two round gauges CPU/GPU with needle dial, pill bar, 3 info boxes, 2 tabs; centre RAM, VRAM, CPU-load graph, clock. Colours: Amber, Blue, Red, Green, Purple.
+  - System Monitor (like the AIDA64 5-skin art): segmented 270-degree arc gauges, RAM, Storage (2 drives), Disk I/O graph, Network, Date/Time. Colours: Violet, Amber, Green, Blue, White.
+  - Animation: values ease toward targets every frame (requestAnimationFrame), needles sweep, segmented bars fill, graphs scroll smoothly, rotating dashed rings, pulsing accent lights. The loop only runs while one of these two skins is visible.
+  - Element ids are unique (renamed smio/smclk/smdt to avoid the old dio/clk/sdt).
+- tablet_server.py: GPU array now also carries power draw [6] and fan % [7] (None if unavailable). New background thread hw_loop reads CPU temperature [ct] and CPU power [cp] from LibreHardwareMonitor / OpenHardwareMonitor WMI if one of them is running; otherwise ct/cp are None and the skins show CPU load instead. No FPS data exists, so the FPS panels of the art were replaced by Disk I/O (System Monitor) and CPU-load graph (Kraken).
+- Android (MainActivity.java): new glass HomeView is the first screen (animated colour blobs from the current theme/accent, frosted tiles Keyboard / Gamepad / Dashboard / Connect / Themes, live connection pill, clock). Back button returns to Home from any screen; keyboard top bar has a HOME key (status chip made narrower); dashboard has a Home button (JS bridge KD.home()). Helper only(View) controls which of kv/gv/wv/hv is visible. versionName 2.2.
+- Untested on a real device: Java was only parse-checked with javac (symbol errors from missing android.jar are expected); the dashboard was rendered in headless Chromium with fake stats (screenshots looked right, no JS errors).

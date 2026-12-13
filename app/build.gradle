@@ -2,7 +2,7 @@ plugins { id 'com.android.application' }
 android {
     namespace 'com.keydeck'
     compileSdk 34
-    defaultConfig { applicationId 'com.linkhub.app'; minSdk 24; targetSdk 34; versionCode 3; versionName '2.1' }
+    defaultConfig { applicationId 'com.linkhub.app'; minSdk 24; targetSdk 34; versionCode 4; versionName '2.2' }
     signingConfigs {
         debug {
             enableV1Signing = true
